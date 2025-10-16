@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HIS - Absensi Sekolah Online</title>
+    <!-- Tailwind CSS CDN for modern and luxury styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Menggunakan font Inter untuk tampilan profesional */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7f9; /* Light background */
+        }
+        .luxury-card {
+            background-color: #ffffff;
+            border-radius: 1.5rem; /* More rounded */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+            transition: all 0.3s ease;
+        }
+        .luxury-card:hover {
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.08);
+        }
+        .btn-primary {
+            background-color: #1a202c; /* Dark blue/almost black for elegance */
+            color: #fff;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.75rem;
+            transition: background-color 0.3s;
+        }
+        .btn-primary:hover {
+            background-color: #2d3748;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #1A202C 0%, #2D3748 100%); /* Deep gradient for header */
+        }
+        .badge-hadir { background-color: #38a169; color: white; }
+        .badge-izin { background-color: #ecc94b; color: #333; }
+        .badge-sakit { background-color: #4299e1; color: white; }
+        .badge-alfa { background-color: #e53e3e; color: white; }
+
+        /* Custom scrollbar for data tables */
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e0;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen flex flex-col">
+        <!-- Header / Navigation Bar -->
+        <header class="gradient-bg text-white p-4 shadow-xl">
+            <div class="max-w-7xl mx-auto flex justify-between items-center">
+                <div class="flex items-center space-x-3">
+                    <span class="text-3xl font-extrabold tracking-wider">HIS</span>
+                    <span class="text-lg font-light hidden sm:inline">| SMA Harapan International School</span>
+                </div>
+                <!-- Combined Logout Button / User Info -->
+                <div id="auth-actions" class="flex items-center space-x-4">
+                    <button id="logout-btn" class="hidden text-sm font-medium hover:text-red-300 transition-colors" onclick="handleLogout()">
+                        <span id="user-info" class="mr-2"></span>
+                        <i data-lucide="log-out" class="inline-block w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main id="content" class="flex-grow p-4 sm:p-8 flex items-center justify-center"></main>
+
+        <!-- Notification/Modal Area - Only for CRITICAL errors -->
+        <div id="notification-area" class="fixed top-4 right-4 z-50"></div>
+    </div>
+
+    <script>
+        // ==========================================================
+        // KONFIGURASI APLIKASI & DATA LOKAL (LOCAL STORAGE)
+        // ==========================================================
+
+        const STORAGE_KEY = 'his_absensi_data';
+        const APP_NAME = 'HIS - SMA Harapan International School';
+        const ROLES = {
+            ADMIN: 'admin',
+            WALI: 'wali',
+            SISWA: 'siswa'
+        };
+        const STATUS_KEHADIRAN = {
+            HADIR: 'Hadir',
+            IZIN: 'Izin',
+            SAKIT: 'Sakit',
+            ALFA: 'Alfa'
+        };
+        
+        // Data Awal untuk simulasi database. Password dasar dibedakan per peran.
+        let initialData = {
+            users: [
+                // ADMIN: Pass: admin123
+                { id: 'u001', username: 'admin', passwordHash: 'admin123', role: ROLES.ADMIN, name: 'Admin Sekolah' },
+                // WALI KELAS: Pass: wali123
+                { id: 'u002', username: 'wali10a', passwordHash: 'wali123', role: ROLES.WALI, classId: 'c10a', name: 'Bpk. Andi Wibowo' },
+                { id: 'u003', username: 'wali10b', passwordHash: 'wali123', role: ROLES.WALI, classId: 'c10b', name: 'Ibu Rina Sari' },
+                // SISWA: Pass: siswa123
+                { id: 'u101', username: 'siswa10a01', passwordHash: 'siswa123', role: ROLES.SISWA, classId: 'c10a', name: 'Budi Santoso' },
+                { id: 'u102', username: 'siswa10a02', passwordHash: 'siswa123', role: ROLES.SISWA, classId: 'c10a', name: 'Citra Dewi' },
+                { id: 'u103', username: 'siswa10b01', passwordHash: 'siswa123', role: ROLES.SISWA, classId: 'c10b', name: 'Dion Permana' },
+            ],
+            classes: [
+                { id: 'c10a', name: 'Kelas 10A' },
+                { id: 'c10b', name: 'Kelas 10B' },
+            ],
+            attendance: [] // { userId, date, time, status, location, reason }
+        };
+
+        let appData = {};
+
+        // ==========================================================
+        // FUNGSI UTILITY (SIMULASI JWT, BCRYPT, STORAGE)
+        // ==========================================================
+
+        // Simulasi Hashing Password (Bcrypt) - HARUS DILAKUKAN DI SERVER NYATA!
+        function hashPassword(password) {
+            return password + 'hashed'; // Mock hash
+        }
+        function comparePassword(inputPassword, storedHash) {
+            return (inputPassword + 'hashed') === storedHash;
+        }
+
+        // Simulasi JWT (JSON Web Token) - Menggunakan Base64
+        function generateToken(user) {
+            const payload = { id: user.id, role: user.role, timestamp: Date.now() };
+            return btoa(JSON.stringify(payload));
+        }
+
+        function decodeToken(token) {
+            try {
+                return JSON.parse(atob(token));
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function saveAppState() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        }
+
+        function loadAppState() {
+            const storedData = localStorage.getItem(STORAGE_KEY);
+            if (storedData) {
+                appData = JSON.parse(storedData);
+            } else {
+                // Inisialisasi data awal dan simpan
+                appData = initialData;
+                // Lakukan hashing untuk password awal
+                appData.users = appData.users.map(u => ({
+                    ...u,
+                    passwordHash: hashPassword(u.passwordHash)
+                }));
+                saveAppState();
+            }
+        }
+        
+        // Fungsi notifikasi: HANYA digunakan untuk pesan error/warning KRITIS.
+        function showNotification(message, type = 'success') {
+            const area = document.getElementById('notification-area');
+            // Hanya tampilkan jika itu adalah error atau warning.
+            if (type !== 'error' && type !== 'warning') {
+                console.log(`Pesan non-kritis disembunyikan: ${message}`);
+                return;
+            }
+            
+            const color = type === 'error' ? 'bg-red-500' : 'bg-yellow-500';
+            const html = `
+                <div class="${color} text-white px-6 py-3 rounded-lg shadow-lg mb-3 max-w-sm" role="alert">
+                    ${message}
+                </div>
+            `;
+            area.insertAdjacentHTML('afterbegin', html);
+            const newNotif = area.firstChild;
+            setTimeout(() => {
+                newNotif.style.opacity = 0;
+                newNotif.style.transition = 'opacity 0.5s';
+                setTimeout(() => newNotif.remove(), 500);
+            }, 3000);
+        }
+
+        function getCurrentUser() {
+            const token = localStorage.getItem('sessionToken');
+            if (!token) return null;
+            const payload = decodeToken(token);
+            if (!payload) return null;
+            return appData.users.find(u => u.id === payload.id);
+        }
+
+        // ==========================================================
+        // FUNGSI AUTHENTIKASI & NAVIGASI
+        // ==========================================================
+
+        function handleLogin(event) {
+            event.preventDefault();
+            const username = event.target.username.value;
+            const password = event.target.password.value;
+
+            const user = appData.users.find(u => u.username === username);
+
+            if (user && comparePassword(password, user.passwordHash)) {
+                const token = generateToken(user);
+                localStorage.setItem('sessionToken', token);
+                renderApp();
+            } else {
+                // NOTIFIKASI LOGIN GAGAL (KRITIS) TETAP ADA
+                showNotification('Username atau password salah.', 'error');
+            }
+        }
+
+        function handleLogout() {
+            localStorage.removeItem('sessionToken');
+            // NOTIFIKASI LOGOUT DIHAPUS
+            renderApp();
+        }
+
+        function renderApp() {
+            loadAppState();
+            const user = getCurrentUser();
+            const content = document.getElementById('content');
+            const logoutBtn = document.getElementById('logout-btn');
+            const userInfo = document.getElementById('user-info');
+            
+            // Clear content
+            content.innerHTML = '';
+
+            if (user) {
+                // User is logged in
+                logoutBtn.classList.remove('hidden');
+                userInfo.textContent = `${user.role.toUpperCase()}: ${user.name || user.username}`;
+                
+                switch (user.role) {
+                    case ROLES.SISWA:
+                        renderStudentDashboard(user);
+                        break;
+                    case ROLES.WALI:
+                        renderHomeroomDashboard(user);
+                        break;
+                    case ROLES.ADMIN:
+                        renderAdminDashboard(user);
+                        break;
+                }
+            } else {
+                // User is NOT logged in
+                logoutBtn.classList.add('hidden');
+                renderLandingPage();
+            }
+            // Re-render lucide icons
+            lucide.createIcons();
+        }
+
+        // ==========================================================
+        // HALAMAN UTAMA (LANDING PAGE & LOGIN)
+        // ==========================================================
+
+        function renderLandingPage() {
+            const content = document.getElementById('content');
+            content.classList.add('items-center', 'justify-center');
+            content.innerHTML = `
+                <div class="luxury-card p-8 sm:p-12 w-full max-w-md text-center">
+                    <i data-lucide="graduation-cap" class="w-16 h-16 mx-auto text-gray-800 mb-4"></i>
+                    <h1 class="text-3xl sm:text-4xl font-bold text-gray-800 mb-2">${APP_NAME}</h1>
+                    <p class="text-xl font-semibold text-gray-600 mb-8">HIS</p>
+                    
+                    <!-- Login Form -->
+                    <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4 text-left">
+                        <div>
+                            <label for="username" class="block text-sm font-medium text-gray-700">Username</label>
+                            <input type="text" id="username" name="username" class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500" required>
+                        </div>
+                        <div>
+                            <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
+                            <input type="password" id="password" name="password" class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500" required>
+                        </div>
+                        <button type="submit" class="btn-primary w-full shadow-lg hover:shadow-xl mt-6 flex items-center justify-center space-x-2">
+                            <i data-lucide="log-in" class="w-5 h-5"></i>
+                            <span>Masuk</span>
+                        </button>
+                    </form>
+
+                    <!-- Akun Demo Display -->
+                    <div class="mt-8 text-sm text-gray-500 text-left p-4 bg-gray-50 rounded-lg border border-gray-200">
+                        <span class="font-bold text-gray-700 block mb-1">Akun Demo (Password dibedakan)</span>
+                        <span class="block text-gray-600 mt-2"><strong>Admin:</strong> admin (Pass: admin123)</span>
+                        <span class="block text-gray-600"><strong>Wali Kelas:</strong> wali10a (Pass: wali123)</span>
+                        <span class="block text-gray-600"><strong>Siswa:</strong> siswa10a01 (Pass: siswa123)</span>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        // ==========================================================
+        // DASHBOARD SISWA
+        // ==========================================================
+        
+        function getGeolocation(callback) {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        callback(`Lat: ${position.coords.latitude.toFixed(4)}, Lon: ${position.coords.longitude.toFixed(4)}`);
+                    },
+                    (error) => {
+                        console.error("Geolocation error:", error);
+                        // NOTIFIKASI GAGAL MENDAPATKAN LOKASI DIHAPUS
+                        callback('Lokasi tidak tersedia (Default)');
+                    },
+                    { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+                );
+            } else {
+                console.warn('Browser tidak mendukung Geolocation.');
+                // NOTIFIKASI BROWSER TIDAK MENDUKUNG DIHAPUS
+                callback('Lokasi tidak didukung');
+            }
+        }
+
+        function handleCheckIn(status, reason = '') {
+            const user = getCurrentUser();
+            if (!user) {
+                // NOTIFIKASI SESI BERAKHIR (KRITIS) TETAP ADA
+                return showNotification('Sesi berakhir. Mohon login ulang.', 'error');
+            }
+            
+            const today = new Date().toISOString().slice(0, 10);
+            const hasCheckedIn = appData.attendance.some(
+                a => a.userId === user.id && a.date === today
+            );
+
+            if (hasCheckedIn) {
+                // NOTIFIKASI SUDAH PRESENSI DIHAPUS
+                console.log('Pengguna sudah melakukan presensi hari ini.');
+                return;
+            }
+
+            getGeolocation((location) => {
+                const newRecord = {
+                    id: crypto.randomUUID(),
+                    userId: user.id,
+                    date: today,
+                    time: new Date().toLocaleTimeString('id-ID'),
+                    status: status,
+                    location: location,
+                    reason: reason || 'Tidak ada keterangan',
+                    classId: user.classId
+                };
+
+                appData.attendance.push(newRecord);
+                saveAppState();
+                // NOTIFIKASI PRESENSI BERHASIL DIHAPUS
+                renderStudentDashboard(user); // Refresh view
+            });
+        }
+        
+        function showReasonModal(status) {
+            const modalHtml = `
+                <div id="reason-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-sm">
+                        <h3 class="text-xl font-semibold mb-4">Keterangan ${status}</h3>
+                        <form id="reason-form">
+                            <textarea id="reason-text" rows="3" placeholder="Masukkan alasan ${status} (cth: Demam, Urusan Keluarga)" class="w-full p-3 border border-gray-300 rounded-lg mb-4" required></textarea>
+                            <div class="flex justify-end space-x-3">
+                                <button type="button" onclick="document.getElementById('reason-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                                <button type="submit" class="btn-primary px-4 py-2">${status}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            document.getElementById('reason-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const reason = document.getElementById('reason-text').value;
+                document.getElementById('reason-modal').remove();
+                handleCheckIn(status, reason);
+            });
+        }
+
+        function renderStudentDashboard(user) {
+            const content = document.getElementById('content');
+            content.classList.remove('items-center', 'justify-center');
+            content.innerHTML = `
+                <div class="w-full max-w-6xl mx-auto space-y-8">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-3xl font-bold text-gray-900">Dashboard Siswa</h2>
+                        <!-- FITUR KEMBALI KE BERANDA -->
+                        <button onclick="handleLogout()" class="text-sm font-medium text-gray-600 hover:text-red-500 transition-colors flex items-center p-2 rounded-lg border border-gray-300 hover:bg-gray-100">
+                            <i data-lucide="log-out" class="w-4 h-4 mr-2"></i>
+                            Keluar / Kembali ke Beranda
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <!-- Profil Card -->
+                        <div class="luxury-card p-6 md:col-span-1">
+                            <h3 class="text-xl font-semibold mb-2 flex items-center"><i data-lucide="user" class="w-5 h-5 mr-2"></i> Profil Anda</h3>
+                            <p><strong>Nama:</strong> ${user.name}</p>
+                            <p><strong>Kelas:</strong> ${appData.classes.find(c => c.id === user.classId)?.name || 'N/A'}</p>
+                            <p><strong>Username:</strong> ${user.username}</p>
+                        </div>
+                        
+                        <!-- Status Kehadiran Hari Ini -->
+                        <div id="checkin-status-card" class="luxury-card p-6 md:col-span-2">
+                            ${renderStudentCheckinStatus(user)}
+                        </div>
+                    </div>
+
+                    <!-- Riwayat Presensi -->
+                    <div class="luxury-card p-6">
+                        <h3 class="text-xl font-semibold mb-4 flex items-center"><i data-lucide="clock-history" class="w-5 h-5 mr-2"></i> Riwayat Presensi Anda</h3>
+                        ${renderStudentAttendanceHistory(user)}
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function renderStudentCheckinStatus(user) {
+            const today = new Date().toISOString().slice(0, 10);
+            const record = appData.attendance.find(a => a.userId === user.id && a.date === today);
+
+            if (record) {
+                const statusClass = `badge-${record.status.toLowerCase()}`;
+                return `
+                    <h3 class="text-2xl font-semibold mb-4 text-green-700">Presensi Hari Ini: Selesai!</h3>
+                    <div class="flex items-center space-x-4">
+                        <span class="text-lg font-medium">Status:</span>
+                        <span class="${statusClass} px-3 py-1 rounded-full text-sm font-bold">${record.status.toUpperCase()}</span>
+                    </div>
+                    <p class="text-sm text-gray-500 mt-2">Waktu: ${record.time}, Lokasi: ${record.location}</p>
+                    <p class="text-sm text-gray-500">Keterangan: ${record.reason}</p>
+                `;
+            } else {
+                return `
+                    <h3 class="text-2xl font-semibold mb-4 text-red-700">Waktunya Presensi!</h3>
+                    <p class="mb-4 text-gray-600">Pilih status kehadiran Anda hari ini:</p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <button onclick="handleCheckIn(STATUS_KEHADIRAN.HADIR)" class="bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 transition-colors font-medium flex flex-col items-center">
+                            <i data-lucide="check-circle" class="w-6 h-6 mb-1"></i>
+                            Hadir
+                        </button>
+                        <button onclick="showReasonModal(STATUS_KEHADIRAN.IZIN)" class="bg-yellow-600 text-white p-3 rounded-lg hover:bg-yellow-700 transition-colors font-medium flex flex-col items-center">
+                            <i data-lucide="file-text" class="w-6 h-6 mb-1"></i>
+                            Izin
+                        </button>
+                        <button onclick="showReasonModal(STATUS_KEHADIRAN.SAKIT)" class="bg-blue-600 text-white p-3 rounded-lg hover:bg-blue-700 transition-colors font-medium flex flex-col items-center">
+                            <i data-lucide="heart-pulse" class="w-6 h-6 mb-1"></i>
+                            Sakit
+                        </button>
+                        <button disabled class="bg-gray-300 text-gray-600 p-3 rounded-lg font-medium flex flex-col items-center cursor-not-allowed">
+                            <i data-lucide="x-circle" class="w-6 h-6 mb-1"></i>
+                            Alfa (Otomatis)
+                        </button>
+                    </div>
+                `;
+            }
+        }
+
+        function renderStudentAttendanceHistory(user) {
+            const history = appData.attendance
+                .filter(a => a.userId === user.id)
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (history.length === 0) {
+                return '<p class="text-gray-500">Belum ada riwayat presensi.</p>';
+            }
+
+            const tableRows = history.map(a => {
+                const statusClass = `badge-${a.status.toLowerCase()}`;
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3">${a.date}</td>
+                        <td class="p-3">${a.time}</td>
+                        <td class="p-3">
+                            <span class="${statusClass} px-3 py-1 rounded-full text-xs font-bold">${a.status.toUpperCase()}</span>
+                        </td>
+                        <td class="p-3 text-sm text-gray-600">${a.reason}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tanggal</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Waktu</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Keterangan</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            ${tableRows}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        // ==========================================================
+        // DASHBOARD WALI KELAS
+        // ==========================================================
+
+        let waliFilter = {
+            date: '',
+            month: '',
+            studentId: ''
+        };
+
+        function renderHomeroomDashboard(user) {
+            const content = document.getElementById('content');
+            content.classList.remove('items-center', 'justify-center');
+            content.innerHTML = `
+                <div class="w-full max-w-7xl mx-auto space-y-8">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-3xl font-bold text-gray-900">Dashboard Wali Kelas - ${appData.classes.find(c => c.id === user.classId)?.name || 'Kelas N/A'}</h2>
+                        <!-- FITUR KEMBALI KE BERANDA -->
+                        <button onclick="handleLogout()" class="text-sm font-medium text-gray-600 hover:text-red-500 transition-colors flex items-center p-2 rounded-lg border border-gray-300 hover:bg-gray-100">
+                            <i data-lucide="log-out" class="w-4 h-4 mr-2"></i>
+                            Keluar / Kembali ke Beranda
+                        </button>
+                    </div>
+
+                    <div class="luxury-card p-6">
+                        <h3 class="text-xl font-semibold mb-4">Filter Rekap Kehadiran</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Tanggal Spesifik</label>
+                                <input type="date" id="filter-date" onchange="updateWaliFilter('date', this.value)" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Bulan (YYYY-MM)</label>
+                                <input type="month" id="filter-month" onchange="updateWaliFilter('month', this.value)" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Filter Siswa</label>
+                                <select id="filter-student" onchange="updateWaliFilter('studentId', this.value)" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                                    <option value="">Semua Siswa</option>
+                                    ${appData.users
+                                        .filter(u => u.classId === user.classId && u.role === ROLES.SISWA)
+                                        .map(s => `<option value="${s.id}">${s.name}</option>`)
+                                        .join('')}
+                                </select>
+                            </div>
+                             <div class="flex items-end space-x-2">
+                                <button onclick="downloadWaliReport()" class="btn-primary flex-1 p-2 flex items-center justify-center">
+                                    <i data-lucide="download" class="w-4 h-4 mr-2"></i>
+                                    Download Laporan
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Rekap Absensi -->
+                    <div class="luxury-card p-6">
+                        <h3 class="text-xl font-semibold mb-4">Rekap Absensi Kelas</h3>
+                        <div id="wali-rekap-content">
+                            ${renderWaliAttendanceTable(user.classId)}
+                        </div>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function updateWaliFilter(key, value) {
+            waliFilter[key] = value;
+            const user = getCurrentUser();
+            document.getElementById('wali-rekap-content').innerHTML = renderWaliAttendanceTable(user.classId);
+            lucide.createIcons();
+        }
+
+        function renderWaliAttendanceTable(classId) {
+            const classStudents = appData.users.filter(u => u.classId === classId && u.role === ROLES.SISWA);
+            let filteredAttendance = appData.attendance.filter(a => a.classId === classId);
+
+            if (waliFilter.date) {
+                filteredAttendance = filteredAttendance.filter(a => a.date === waliFilter.date);
+            } else if (waliFilter.month) {
+                filteredAttendance = filteredAttendance.filter(a => a.date.startsWith(waliFilter.month));
+            }
+
+            if (waliFilter.studentId) {
+                filteredAttendance = filteredAttendance.filter(a => a.userId === waliFilter.studentId);
+            }
+
+            if (filteredAttendance.length === 0) {
+                 return '<p class="text-gray-500">Tidak ada data absensi yang ditemukan sesuai filter.</p>';
+            }
+
+            // Grouping by Date for better display in the Wali Dashboard
+            const attendanceByDate = filteredAttendance.reduce((acc, record) => {
+                if (!acc[record.date]) acc[record.date] = [];
+                acc[record.date].push(record);
+                return acc;
+            }, {});
+
+            let html = '';
+
+            for (const date in attendanceByDate) {
+                const dailyRecords = attendanceByDate[date];
+                html += `<h4 class="text-lg font-bold mt-6 mb-3">Tanggal: ${date}</h4>`;
+                
+                const tableRows = classStudents.map(student => {
+                    const record = dailyRecords.find(a => a.userId === student.id);
+                    const status = record ? record.status : STATUS_KEHADIRAN.ALFA;
+                    const statusClass = `badge-${status.toLowerCase()}`;
+                    const reason = record ? record.reason : 'Tidak ada keterangan';
+                    const recordId = record ? record.id : null;
+                    const editButton = `
+                        <button onclick="showWaliEditModal('${recordId}', '${student.id}', '${date}', '${status}', '${reason}')" class="text-blue-600 hover:text-blue-800 transition-colors ml-2">
+                            <i data-lucide="edit" class="w-4 h-4 inline-block"></i>
+                        </button>
+                    `;
+
+                    return `
+                        <tr class="border-b hover:bg-gray-50">
+                            <td class="p-3">${student.name}</td>
+                            <td class="p-3">
+                                <span class="${statusClass} px-3 py-1 rounded-full text-xs font-bold">${status.toUpperCase()}</span>
+                                ${editButton}
+                            </td>
+                            <td class="p-3 text-sm text-gray-600">${reason}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                html += `
+                    <div class="overflow-x-auto custom-scrollbar">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama Siswa</th>
+                                    <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                    <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Keterangan</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                ${tableRows}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+
+            return html;
+        }
+        
+        function showWaliEditModal(recordId, studentId, date, currentStatus, currentReason) {
+            const student = appData.users.find(u => u.id === studentId);
+            if (!student) {
+                // Notifikasi siswa tidak ditemukan (KRITIS) tetap ada
+                return showNotification('Data siswa tidak ditemukan.', 'error');
+            }
+
+            const options = Object.values(STATUS_KEHADIRAN).map(s => 
+                `<option value="${s}" ${s === currentStatus ? 'selected' : ''}>${s}</option>`
+            ).join('');
+
+            const modalHtml = `
+                <div id="wali-edit-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-md">
+                        <h3 class="text-xl font-semibold mb-4">Koreksi Presensi Siswa</h3>
+                        <p class="mb-2"><strong>Siswa:</strong> ${student.name}</p>
+                        <p class="mb-4"><strong>Tanggal:</strong> ${date}</p>
+                        <form id="wali-edit-form">
+                            <div class="mb-4">
+                                <label for="edit-status" class="block text-sm font-medium text-gray-700">Status Kehadiran Baru</label>
+                                <select id="edit-status" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                                    ${options}
+                                </select>
+                            </div>
+                            <div class="mb-6">
+                                <label for="edit-reason" class="block text-sm font-medium text-gray-700">Keterangan/Alasan</label>
+                                <textarea id="edit-reason" rows="3" class="w-full p-3 border border-gray-300 rounded-lg">${currentReason}</textarea>
+                            </div>
+                            <div class="flex justify-end space-x-3">
+                                <button type="button" onclick="document.getElementById('wali-edit-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                                <button type="submit" class="btn-primary px-4 py-2">Simpan Koreksi</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+            document.getElementById('wali-edit-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const newStatus = document.getElementById('edit-status').value;
+                const newReason = document.getElementById('edit-reason').value;
+                
+                // If record exists, update it
+                if (recordId) {
+                    const recordIndex = appData.attendance.findIndex(a => a.id === recordId);
+                    if (recordIndex !== -1) {
+                        appData.attendance[recordIndex].status = newStatus;
+                        appData.attendance[recordIndex].reason = newReason;
+                        appData.attendance[recordIndex].isEdited = true;
+                    }
+                } else {
+                    // If record is new (was ALFA), create a new one
+                    appData.attendance.push({
+                        id: crypto.randomUUID(),
+                        userId: studentId,
+                        date: date,
+                        time: 'DIKOREKSI', // Flag time as manually entered
+                        status: newStatus,
+                        location: 'DIKOREKSI OLEH WALI',
+                        reason: newReason,
+                        classId: student.classId,
+                        isEdited: true
+                    });
+                }
+
+                saveAppState();
+                document.getElementById('wali-edit-modal').remove();
+                // NOTIFIKASI KOREKSI BERHASIL DIHAPUS
+                const user = getCurrentUser();
+                document.getElementById('wali-rekap-content').innerHTML = renderWaliAttendanceTable(user.classId);
+                lucide.createIcons();
+            });
+        }
+
+        function downloadWaliReport() {
+            const user = getCurrentUser();
+            const classId = user.classId;
+            const className = appData.classes.find(c => c.id === classId)?.name || 'Kelas';
+            
+            const classStudents = appData.users.filter(u => u.classId === classId && u.role === ROLES.SISWA);
+            let filteredAttendance = appData.attendance.filter(a => a.classId === classId);
+
+            if (waliFilter.date) {
+                filteredAttendance = filteredAttendance.filter(a => a.date === waliFilter.date);
+            } else if (waliFilter.month) {
+                filteredAttendance = filteredAttendance.filter(a => a.date.startsWith(waliFilter.month));
+            }
+
+            if (waliFilter.studentId) {
+                filteredAttendance = filteredAttendance.filter(a => a.userId === waliFilter.studentId);
+            }
+
+            if (filteredAttendance.length === 0) {
+                // NOTIFIKASI TIDAK ADA DATA UNTUK DIUNDUH (PERINGATAN KRITIS) TETAP ADA
+                return showNotification('Tidak ada data untuk diunduh.', 'warning');
+            }
+
+            // Create CSV content
+            let csvContent = "Nama Siswa,Tanggal,Waktu Presensi,Status Kehadiran,Keterangan,Lokasi\n";
+
+            // Loop through the data to build CSV rows
+            filteredAttendance.forEach(a => {
+                const student = appData.users.find(u => u.id === a.userId);
+                const name = student ? student.name : 'N/A';
+                
+                csvContent += `${name},${a.date},${a.time},${a.status},"${a.reason.replace(/"/g, '""')}","${a.location.replace(/"/g, '""')}"\n`;
+            });
+            
+            // Trigger download
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.setAttribute('href', url);
+            
+            let filename = `Laporan_Absensi_${className}`;
+            if (waliFilter.date) filename += `_Tgl${waliFilter.date}`;
+            else if (waliFilter.month) filename += `_Bulan${waliFilter.month}`;
+            filename += `.csv`;
+
+            link.setAttribute('download', filename);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            // NOTIFIKASI LAPORAN SEDANG DIUNDUH DIHAPUS
+            console.log('Laporan CSV berhasil dibuat dan diunduh.');
+        }
+
+
+        // ==========================================================
+        // DASHBOARD ADMIN
+        // ==========================================================
+
+        let adminCurrentView = 'users'; // 'users' or 'classes' or 'attendance'
+
+        function renderAdminDashboard(user) {
+            const content = document.getElementById('content');
+            content.classList.remove('items-center', 'justify-center');
+            content.innerHTML = `
+                <div class="w-full max-w-7xl mx-auto space-y-8">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-3xl font-bold text-gray-900">Dashboard Administrator</h2>
+                        <!-- FITUR KEMBALI KE BERANDA -->
+                        <button onclick="handleLogout()" class="text-sm font-medium text-gray-600 hover:text-red-500 transition-colors flex items-center p-2 rounded-lg border border-gray-300 hover:bg-gray-100">
+                            <i data-lucide="log-out" class="w-4 h-4 mr-2"></i>
+                            Keluar / Kembali ke Beranda
+                        </button>
+                    </div>
+                    
+                    <!-- Navigation Tabs -->
+                    <div class="flex border-b border-gray-200">
+                        ${renderAdminTab('users', 'Kelola Pengguna')}
+                        ${renderAdminTab('classes', 'Kelola Kelas')}
+                        ${renderAdminTab('attendance', 'Semua Rekap Absensi')}
+                    </div>
+
+                    <!-- Content Area -->
+                    <div id="admin-content-area" class="luxury-card p-6 min-h-96">
+                        ${renderAdminContent()}
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+        
+        function renderAdminTab(view, label) {
+            const isActive = adminCurrentView === view;
+            const activeClass = isActive ? 'border-indigo-500 text-indigo-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300';
+            return `
+                <button onclick="setAdminView('${view}')" class="py-3 px-4 text-sm border-b-2 ${activeClass} transition-colors duration-150">
+                    ${label}
+                </button>
+            `;
+        }
+        
+        function setAdminView(view) {
+            adminCurrentView = view;
+            const user = getCurrentUser();
+            renderAdminDashboard(user);
+        }
+
+        function renderAdminContent() {
+            switch (adminCurrentView) {
+                case 'users':
+                    return renderAdminUsersManagement();
+                case 'classes':
+                    return renderAdminClassesManagement();
+                case 'attendance':
+                    return renderAdminAllAttendance();
+                default:
+                    return '<p class="text-gray-500">Pilih menu di atas untuk mulai mengelola.</p>';
+            }
+        }
+
+        // --- Admin: Kelola Pengguna ---
+        function renderAdminUsersManagement() {
+            const userList = appData.users.filter(u => u.role !== ROLES.ADMIN);
+            
+            const tableRows = userList.map(u => {
+                const className = u.classId ? appData.classes.find(c => c.id === u.classId)?.name : '-';
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3">${u.name}</td>
+                        <td class="p-3">${u.username}</td>
+                        <td class="p-3 capitalize">${u.role}</td>
+                        <td class="p-3">${className}</td>
+                        <td class="p-3 space-x-2">
+                            <button onclick="showUserForm('${u.id}')" class="text-blue-600 hover:text-blue-800"><i data-lucide="pencil" class="w-4 h-4 inline-block"></i></button>
+                            <button onclick="deleteUser('${u.id}')" class="text-red-600 hover:text-red-800"><i data-lucide="trash-2" class="w-4 h-4 inline-block"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <div class="flex justify-end mb-4">
+                    <button onclick="showUserForm()" class="btn-primary p-2 text-sm flex items-center">
+                        <i data-lucide="user-plus" class="w-4 h-4 mr-2"></i> Tambah Pengguna Baru
+                    </button>
+                </div>
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Username</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kelas</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            ${tableRows}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+        
+        function showUserForm(userId = null) {
+            const user = userId ? appData.users.find(u => u.id === userId) : { name: '', username: '', role: ROLES.SISWA, classId: '' };
+            const isEdit = !!userId;
+
+            const classOptions = appData.classes.map(c => 
+                `<option value="${c.id}" ${user.classId === c.id ? 'selected' : ''}>${c.name}</option>`
+            ).join('');
+            
+            const modalHtml = `
+                <div id="user-form-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-lg">
+                        <h3 class="text-xl font-semibold mb-4">${isEdit ? 'Edit Pengguna' : 'Tambah Pengguna Baru'}</h3>
+                        <form id="user-management-form">
+                            <input type="hidden" id="user-id" value="${userId || ''}">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div class="mb-4">
+                                    <label class="block text-sm font-medium text-gray-700">Nama Lengkap</label>
+                                    <input type="text" id="user-name" value="${user.name}" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg" required>
+                                </div>
+                                <div class="mb-4">
+                                    <label class="block text-sm font-medium text-gray-700">Username</label>
+                                    <input type="text" id="user-username" value="${user.username}" ${isEdit ? 'disabled' : ''} class="mt-1 block w-full p-2 border border-gray-300 rounded-lg ${isEdit ? 'bg-gray-100' : ''}" required>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div class="mb-4">
+                                    <label class="block text-sm font-medium text-gray-700">Role</label>
+                                    <select id="user-role" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                                        <option value="${ROLES.SISWA}" ${user.role === ROLES.SISWA ? 'selected' : ''}>Siswa</option>
+                                        <option value="${ROLES.WALI}" ${user.role === ROLES.WALI ? 'selected' : ''}>Wali Kelas</option>
+                                        <option value="${ROLES.ADMIN}" ${user.role === ROLES.ADMIN ? 'selected' : ''}>Admin (Hanya untuk keperluan demo)</option>
+                                    </select>
+                                </div>
+                                <div class="mb-4">
+                                    <label class="block text-sm font-medium text-gray-700">Kelas</label>
+                                    <select id="user-class" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                                        <option value="">-- Pilih Kelas --</option>
+                                        ${classOptions}
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mb-6">
+                                <label class="block text-sm font-medium text-gray-700">${isEdit ? 'Reset Password (Isi untuk Ganti)' : 'Password'}</label>
+                                <input type="password" id="user-password" placeholder="${isEdit ? 'Kosongkan jika tidak ingin ganti' : 'Wajib diisi'}" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg" ${isEdit ? '' : 'required'}>
+                            </div>
+                            <div class="flex justify-end space-x-3">
+                                <button type="button" onclick="document.getElementById('user-form-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                                <button type="submit" class="btn-primary px-4 py-2">${isEdit ? 'Simpan Perubahan' : 'Tambah Pengguna'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+            document.getElementById('user-management-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const id = document.getElementById('user-id').value || crypto.randomUUID();
+                const name = document.getElementById('user-name').value;
+                const username = document.getElementById('user-username').value;
+                const role = document.getElementById('user-role').value;
+                let classId = document.getElementById('user-class').value || null;
+                const password = document.getElementById('user-password').value;
+
+                if (role !== ROLES.SISWA && role !== ROLES.WALI) classId = null;
+
+                if (isEdit) {
+                    const userIndex = appData.users.findIndex(u => u.id === id);
+                    if (userIndex !== -1) {
+                        appData.users[userIndex].name = name;
+                        appData.users[userIndex].role = role;
+                        appData.users[userIndex].classId = classId;
+                        if (password) {
+                            appData.users[userIndex].passwordHash = hashPassword(password);
+                        }
+                    }
+                    // NOTIFIKASI PENGGUNA DIPERBARUI DIHAPUS
+                } else {
+                    if (appData.users.some(u => u.username === username)) {
+                        // NOTIFIKASI USERNAME SUDAH DIGUNAKAN (KRITIS) TETAP ADA
+                        return showNotification('Username sudah digunakan.', 'error');
+                    }
+                    if (!password) {
+                        // NOTIFIKASI PASSWORD WAJIB DIISI (KRITIS) TETAP ADA
+                        return showNotification('Password harus diisi untuk pengguna baru.', 'error');
+                    }
+                    appData.users.push({ id, name, username, role, classId, passwordHash: hashPassword(password) });
+                    // NOTIFIKASI PENGGUNA BARU DITAMBAHKAN DIHAPUS
+                }
+
+                saveAppState();
+                document.getElementById('user-form-modal').remove();
+                renderAdminDashboard(getCurrentUser());
+            });
+        }
+        
+        function deleteUser(userId) {
+             // Menggunakan modal kustom sebagai pengganti confirm()
+             const confirmDelete = () => {
+                 const index = appData.users.findIndex(u => u.id === userId);
+                 if (index !== -1) {
+                     const deletedUser = appData.users.splice(index, 1);
+                     appData.attendance = appData.attendance.filter(a => a.userId !== userId);
+                     appData.classes.forEach(c => {
+                         if (c.homeroomTeacherId === userId) {
+                             c.homeroomTeacherId = null;
+                         }
+                     });
+                     saveAppState();
+                     // NOTIFIKASI PENGGUNA DIHAPUS DIHAPUS
+                     renderAdminDashboard(getCurrentUser());
+                 }
+             };
+
+             const modalHtml = `
+                <div id="confirm-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-sm">
+                        <h3 class="text-xl font-semibold mb-4 text-red-600">Konfirmasi Hapus</h3>
+                        <p class="mb-6">Apakah Anda yakin ingin menghapus pengguna ini? Tindakan ini tidak dapat dibatalkan.</p>
+                        <div class="flex justify-end space-x-3">
+                            <button type="button" onclick="document.getElementById('confirm-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                            <button type="button" onclick="document.getElementById('confirm-modal').remove(); confirmDelete();" class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">Hapus</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        }
+        
+        // --- Admin: Kelola Kelas ---
+        function renderAdminClassesManagement() {
+            const classList = appData.classes;
+            const tableRows = classList.map(c => {
+                const wali = appData.users.find(u => u.id === c.homeroomTeacherId);
+                const waliName = wali ? wali.name : '- Belum Ditugaskan -';
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3">${c.name}</td>
+                        <td class="p-3">${waliName}</td>
+                        <td class="p-3 space-x-2">
+                            <button onclick="showClassForm('${c.id}')" class="text-blue-600 hover:text-blue-800"><i data-lucide="pencil" class="w-4 h-4 inline-block"></i></button>
+                            <button onclick="deleteClass('${c.id}')" class="text-red-600 hover:text-red-800"><i data-lucide="trash-2" class="w-4 h-4 inline-block"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <div class="flex justify-end mb-4">
+                    <button onclick="showClassForm()" class="btn-primary p-2 text-sm flex items-center">
+                        <i data-lucide="plus" class="w-4 h-4 mr-2"></i> Tambah Kelas Baru
+                    </button>
+                </div>
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama Kelas</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Wali Kelas</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            ${tableRows}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+        
+        function showClassForm(classId = null) {
+            const classData = classId ? appData.classes.find(c => c.id === classId) : { name: '', homeroomTeacherId: '' };
+            const isEdit = !!classId;
+            
+            const availableWali = appData.users.filter(u => 
+                u.role === ROLES.WALI && (u.classId === classId || !u.classId)
+            );
+            
+            const waliOptions = availableWali.map(w => 
+                `<option value="${w.id}" ${classData.homeroomTeacherId === w.id ? 'selected' : ''}>${w.name}</option>`
+            ).join('');
+            
+            const modalHtml = `
+                <div id="class-form-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-md">
+                        <h3 class="text-xl font-semibold mb-4">${isEdit ? 'Edit Kelas' : 'Tambah Kelas Baru'}</h3>
+                        <form id="class-management-form">
+                            <input type="hidden" id="class-id" value="${classId || ''}">
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700">Nama Kelas (cth: Kelas 10A)</label>
+                                <input type="text" id="class-name" value="${classData.name}" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg" required>
+                            </div>
+                            <div class="mb-6">
+                                <label class="block text-sm font-medium text-gray-700">Wali Kelas</label>
+                                <select id="class-wali" class="mt-1 block w-full p-2 border border-gray-300 rounded-lg">
+                                    <option value="">-- Pilih Wali Kelas --</option>
+                                    ${waliOptions}
+                                </select>
+                            </div>
+                            <div class="flex justify-end space-x-3">
+                                <button type="button" onclick="document.getElementById('class-form-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                                <button type="submit" class="btn-primary px-4 py-2">${isEdit ? 'Simpan Perubahan' : 'Tambah Kelas'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+            document.getElementById('class-management-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const id = document.getElementById('class-id').value || 'c' + (Math.random() * 1000).toFixed(0);
+                const name = document.getElementById('class-name').value;
+                const newWaliId = document.getElementById('class-wali').value || null;
+
+                if (isEdit) {
+                    const classIndex = appData.classes.findIndex(c => c.id === id);
+                    if (classIndex !== -1) {
+                        const oldWaliId = appData.classes[classIndex].homeroomTeacherId;
+                        appData.classes[classIndex].name = name;
+                        appData.classes[classIndex].homeroomTeacherId = newWaliId;
+                        
+                        // Hapus ID kelas dari wali lama
+                        const oldWaliIndex = appData.users.findIndex(u => u.id === oldWaliId);
+                        if (oldWaliIndex !== -1) appData.users[oldWaliIndex].classId = null;
+                        
+                        // Set ID kelas ke wali baru
+                        const newWaliIndex = appData.users.findIndex(u => u.id === newWaliId);
+                        if (newWaliIndex !== -1) appData.users[newWaliIndex].classId = id;
+                    }
+                    // NOTIFIKASI KELAS DIPERBARUI DIHAPUS
+                } else {
+                    appData.classes.push({ id, name, homeroomTeacherId: newWaliId });
+                    
+                    // Set ID kelas ke wali baru
+                    const newWaliIndex = appData.users.findIndex(u => u.id === newWaliId);
+                    if (newWaliIndex !== -1) appData.users[newWaliIndex].classId = id;
+
+                    // NOTIFIKASI KELAS BARU DITAMBAHKAN DIHAPUS
+                }
+
+                saveAppState();
+                document.getElementById('class-form-modal').remove();
+                renderAdminDashboard(getCurrentUser());
+            });
+        }
+
+        function deleteClass(classId) {
+             // Menggunakan modal kustom sebagai pengganti confirm()
+             const confirmDelete = () => {
+                 const index = appData.classes.findIndex(c => c.id === classId);
+                 if (index !== -1) {
+                     const deletedClass = appData.classes.splice(index, 1);
+                     appData.users.forEach(u => {
+                         if (u.classId === classId) {
+                             u.classId = null;
+                         }
+                     });
+                     appData.attendance = appData.attendance.filter(a => a.classId !== classId);
+                     
+                     saveAppState();
+                     // NOTIFIKASI KELAS DIHAPUS DIHAPUS
+                     renderAdminDashboard(getCurrentUser());
+                 }
+             };
+
+             const modalHtml = `
+                <div id="confirm-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="luxury-card p-6 w-full max-w-sm">
+                        <h3 class="text-xl font-semibold mb-4 text-red-600">Konfirmasi Hapus</h3>
+                        <p class="mb-6">Apakah Anda yakin ingin menghapus kelas ini? Semua data terkait siswa dan presensi akan terpengaruh.</p>
+                        <div class="flex justify-end space-x-3">
+                            <button type="button" onclick="document.getElementById('confirm-modal').remove()" class="px-4 py-2 text-gray-600 rounded-lg hover:bg-gray-100">Batal</button>
+                            <button type="button" onclick="document.getElementById('confirm-modal').remove(); confirmDelete();" class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">Hapus</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        }
+        
+        // --- Admin: Semua Rekap Absensi ---
+        function renderAdminAllAttendance() {
+            const allAttendance = appData.attendance.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (allAttendance.length === 0) {
+                return '<p class="text-gray-500">Belum ada catatan absensi di seluruh sekolah.</p>';
+            }
+
+            const tableRows = allAttendance.map(a => {
+                const student = appData.users.find(u => u.id === a.userId);
+                const className = appData.classes.find(c => c.id === a.classId)?.name || 'N/A';
+                const statusClass = `badge-${a.status.toLowerCase()}`;
+                const editFlag = a.isEdited ? '<i data-lucide="pencil" class="w-4 h-4 inline-block text-yellow-600 ml-1" title="Dikoreksi Wali"></i>' : '';
+                
+                return `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3">${student ? student.name : 'User Dihapus'}</td>
+                        <td class="p-3">${className}</td>
+                        <td class="p-3">${a.date}</td>
+                        <td class="p-3">
+                            <span class="${statusClass} px-3 py-1 rounded-full text-xs font-bold">${a.status.toUpperCase()}</span>
+                            ${editFlag}
+                        </td>
+                        <td class="p-3 text-sm text-gray-600">${a.reason}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <h3 class="text-xl font-semibold mb-4">Seluruh Rekap Absensi Sekolah</h3>
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Siswa</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kelas</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tanggal</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Keterangan</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            ${tableRows}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+
+        // ==========================================================
+        // INISIALISASI
+        // ==========================================================
+        window.onload = function() {
+            renderApp();
+        };
+
+    </script>
+</body>
+</html>
